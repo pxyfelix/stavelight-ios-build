@@ -20,7 +20,7 @@ jobs:
           cache: true
       - name: Read app version
         run: |
-          VERSION=$(sed -n 's/^version: //p' pubspec.yaml)
+          VERSION=$(sed -n 's/^version: //p' pubspec.yaml | tr -d '\r')
           echo "BUILD_NAME=${VERSION%%+*}" >> "$GITHUB_ENV"
           echo "BUILD_NUMBER=${VERSION##*+}" >> "$GITHUB_ENV"
       - run: flutter pub get
