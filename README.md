@@ -39,6 +39,7 @@ Stavelight 是一款面向 Android / iOS 的开源钢琴练习应用。它不自
 - 修复 iPad / iOS 通过蓝牙连接电钢琴时 `MidiConnectionStage.platformHandoff` 超时的问题：升级 `flutter_midi_command` 到 `1.0.5`（上游 [#157](https://github.com/InvisibleWrench/FlutterMidiCommand/issues/157)），非配对 BLE MIDI 设备不再强制等待 CoreMIDI 端点，直接使用可用的 BLE 数据通路；配对设备的 CoreMIDI 切换改为后台升级。
 - Android 继续使用 `flutter_midi_command_android` `1.0.3`（与 `1.0.4` 功能一致，差异仅为 SDK 门槛和构建配置），保持兼容 Flutter 3.41 / Dart 3.11，Android 现有连接行为不变。
 - 新增 iOS BLE 无 CoreMIDI 端点回归测试；自动化测试 156 项全部通过，`flutter analyze` 无问题，`flutter build apk --release` 成功构建 `0.1.7+8`。
+- 新增 GitHub Actions 未签名 IPA 工作流（`.github/workflows/ios-unsigned.yml`，Flutter 3.41.9、`macos-15-intel` runner）：成功构建 `stavelight-0.1.7+8-unsigned.ipa`，并经 Sideloadly 重签后覆盖安装到 iPad（`0.1.7` / build `8`），原有数据保留。
 
 ### 0.1.6+7
 
@@ -142,12 +143,21 @@ flutter build apk --release --build-name=0.1.7 --build-number=8
 
 > `flutter_midi_command` `1.0.5` 的 Android 子包默认要求 Dart 3.12 / Flutter 3.44。本分支通过 `dependency_overrides` 固定 `flutter_midi_command_android: 1.0.3`，继续兼容 Flutter 3.41 / Dart 3.11；升级到 Flutter 3.44+ 后可移除该覆盖并使用更高版本依赖。
 
+### 构建 iOS 未签名 IPA
+
+- 在 GitHub Actions 手动运行 `iOS Unsigned IPA` 工作流，或向构建镜像仓库的 `main` push 触发（产物名 `stavelight-<version>-unsigned.ipa`）。
+- 工作流使用 `macos-15-intel` 并执行 `flutter build ios --release --no-codesign`，读取 `pubspec.yaml` 版本时会去除 CR，兼容 Windows 检出的 CRLF 文件。
+- 实测 fork 仓库难以分配到 GitHub 托管 macOS runner，因此本分支在独立构建镜像仓库 [`pxyfelix/stavelight-ios-build`](https://github.com/pxyfelix/stavelight-ios-build) 中构建；也可以在本地 macOS 执行 `flutter pub get && flutter build ios --release --no-codesign --build-name=0.1.7 --build-number=8`，再把 `build/ios/iphoneos/Runner.app` 放入 `Payload/` 压缩为 IPA。
+- 未签名 IPA 不能直接安装，需用 Sideloadly、Xcode 或 Apple Developer 账号重新签名；免费 Apple ID 签名有效期为 7 天，到期后重新签名即可，应用数据不会丢失。
+
 本次交付已验证：
 
 - `flutter analyze`：`No issues found!`
 - `flutter test`：156 项全部通过
 - `flutter build apk --release`：成功构建 `0.1.7+8`（`versionCode=8`、`versionName=0.1.7`）
 - APK manifest 已确认包含 `ACTION_VIEW` / `ACTION_SEND` / `ACTION_SEND_MULTIPLE` 及 MIDI / MusicXML / XML / ZIP / PDF / 图片类型和扩展名后缀规则
+- GitHub Actions `iOS Unsigned IPA`：`flutter build ios --release --no-codesign` 成功；IPA 的 `Info.plist` 已核验为 `0.1.7` / build `8`、`MinimumOSVersion 15.0`、含 `flutter_midi_command_darwin.framework`、未签名
+- 已通过 Sideloadly 重签并覆盖安装到 iPad（`app.stavelight.stavelight.P3TF47Q824`，`0.1.7` / build `8`）
 
 ## 使用说明
 
@@ -171,8 +181,8 @@ flutter build apk --release --build-name=0.1.7 --build-number=8
 ### iOS
 
 - deployment target 15.0，权限说明已中文化。
-- `0.1.6+7` 的 iPad 安装包可以启动并扫描到 MIDI 键盘，但连接非配对 BLE MIDI 设备会在约 15 秒后报 `platformHandoff` 超时；该问题已在 `0.1.7+8` 源码中修复。
-- 当前开发环境是 Windows，**无法在 Windows 上构建 iOS IPA**。要安装到 iPad，需要在 macOS 上拉取本仓库最新 `main`，执行 `flutter pub get` 后按上次流程重新构建 IPA，再通过 Sideloadly 重签安装。
+- `0.1.6+7` 的 iPad 安装包可以启动并扫描到 MIDI 键盘，但连接非配对 BLE MIDI 设备会在约 15 秒后报 `platformHandoff` 超时；该问题已在 `0.1.7+8` 修复，并已构建未签名 IPA 重签安装到 iPad。
+- Windows 无法直接构建 iOS IPA。本分支提供 `.github/workflows/ios-unsigned.yml`（`flutter build ios --release --no-codesign` + 打包 `Payload/Runner.app`）；实测 fork 仓库很难分配到 GitHub 托管 macOS runner，本次在独立构建镜像仓库 [`pxyfelix/stavelight-ios-build`](https://github.com/pxyfelix/stavelight-ios-build) 完成构建，产物为 `stavelight-0.1.7+8-unsigned.ipa`，再通过 Sideloadly 重签安装。
 
 ## 已知限制
 
@@ -182,7 +192,7 @@ flutter build apk --release --build-name=0.1.7 --build-number=8
 - **MusicXML 反复记号**目前按直通播放处理，不会自动展开。
 - **RAR / 7z**不能直接解压导入；请先转换为普通 ZIP。
 - **未实现或未验证**：系统级练习提醒、备份 ZIP 恢复、AI 教师；真实微信文件入口和真机 MIDI 键盘仍需在目标手机上做一次端到端确认。
-- **iOS**：当前开发环境为 Windows，`0.1.7+8` 的 iOS 修复尚未在 Mac 上重新构建 IPA；需在 macOS 重新构建后再于 iPad 验证蓝牙 MIDI 连接。
+- **iOS**：`0.1.7+8` 未签名 IPA 已通过 GitHub Actions 构建并重签安装到 iPad，但修复后的蓝牙 MIDI 连接尚待在 iPad 上连接电钢琴做真机复测；Sideloadly 免费签名 7 天到期后需要重新签名安装。
 
 ## 测试覆盖
 
